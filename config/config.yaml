@@ -1,0 +1,37 @@
+# Central project settings. Code reads values from here instead of hard-coding them.
+
+site:
+  name: Los Angeles, CA
+  latitude: 34.05
+  longitude: -118.25
+  timezone: America/Los_Angeles
+
+analysis:
+  year: 2022              # weather year for the base case
+
+wind_station:
+  name: Los Angeles International Airport (LAX)
+  usaf: "722950"          # NOAA ISD station identifiers
+  wban: "23174"
+  measurement_height_m: 10   # airport anemometers are ~10 m above ground
+
+home:
+  rooftop_height_m: 8     # assumed two-story house; used to adjust wind speed
+
+solar:
+  system_size_kw: 6.0     # typical residential system
+
+# Airiva-style wind wall. Public figures conflict, so we model a range.
+# Annual kWh per unit (one unit ~ 8 helical turbines). Placeholders to refine in Phase 3.
+wind_wall:
+  units: 5
+  annual_kwh_per_unit:
+    pessimistic: 500
+    claimed: 2200
+    optimistic: 3000
+
+paths:
+  raw: data/raw
+  interim: data/interim
+  processed: data/processed
+  figures: reports/figures
