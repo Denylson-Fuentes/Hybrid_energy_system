@@ -14,6 +14,10 @@ wind_station:
   usaf: "722950"          # NOAA ISD station identifiers
   wban: "23174"
   measurement_height_m: 10   # airport anemometers are ~10 m above ground
+  # NOAA Global Hourly (ISD) files, one CSV per station per year.
+  # The station id in the file name is usaf + wban, e.g. 72295023174.
+  url_template: "https://noaa-global-hourly-pds.s3.amazonaws.com/{year}/{station}.csv"
+  max_gap_fill_hours: 3      # fill sensor gaps up to this long; longer gaps stay missing
 
 home:
   rooftop_height_m: 8     # assumed two-story house; used to adjust wind speed
