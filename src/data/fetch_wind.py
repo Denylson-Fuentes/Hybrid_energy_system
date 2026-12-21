@@ -41,6 +41,11 @@ Run it:  python -m src.data.fetch_wind
 #   - requests        (to download the file)
 #   - Path from pathlib
 #   - load_config, get_path from src.config   (no API key needed for NOAA)
+import numpy as np
+import pandas as pd
+import request
+from pathlib import Path
+from src.config import load_config, get_path
 
 
 # Speed quality codes NOAA marks as suspect or erroneous.
@@ -55,40 +60,44 @@ def station_id(cfg: dict) -> str:
     """Return the NOAA station id: the USAF and WBAN codes joined together.
 
     Example: "722950" + "23174" -> "72295023174"
-
-    TODO: read both codes from cfg["wind_station"] and join them.
-    (They are strings in the YAML on purpose: why might storing an id
-    like "023174" as a number be a problem?)
     """
-    raise NotImplementedError
+    usaf = cfg["wind_station"]["usaf"]
+    wban = cfg["wind_station"]["wban"]
+    
+    return usaf+wban
 
 
 def raw_wind_path(cfg: dict) -> Path:
     """Return where the raw NOAA file is saved, e.g. data/raw/noaa_72295023174_2022.csv
 
-    TODO: same idea as raw_solar_path. Put the station id AND the year in the name.
+    Same idea as raw_solar_path. Put the station id AND the year in the name.
     """
-    raise NotImplementedError
-
+    
+    year = cfg["analysis"]["year"]
+    station_id = station_id(cfg)
+    raw_dir = get_path(cfg, "raw")
+    raw_wind_data_path = raw_dir / f"noaa_{station_id}_{year}.csv"
+    
 
 def download_wind(cfg: dict, path: Path) -> None:
     """Download the raw NOAA CSV and save it to `path`, unchanged.
 
     Unlike pvlib, there is no helper library here: you make the web request yourself.
 
-    TODO:
-      - Build the URL by filling cfg["wind_station"]["url_template"]
-        (hint: str.format with year= and station=).
-      - Download with requests.get(url, timeout=60).
-      - Call response.raise_for_status(). It raises an error for a failed
-        download (e.g. 404 Not Found) instead of silently saving an error page.
-      - Save the bytes: path.write_bytes(response.content).
-
     Why save it unchanged? Raw data is your source of truth. If you later find a
     bug in your cleaning code, you fix the code and re-run, with no re-download.
     """
-    raise NotImplementedError
-
+    
+    url = cfg["wind_station"]["url_template"].format(
+        year=cfg["analysis"]["year"], station=station_id(cfg)
+    )
+    
+    response = request.get(url)
+    response.raise_for_status()
+    
+    path.write_bytes(response.content)
+    
+    
 
 def parse_wind_field(wnd: pd.Series) -> pd.Series:
     """Turn the packed WND text column into wind speed in m/s.
@@ -108,7 +117,11 @@ def parse_wind_field(wnd: pd.Series) -> pd.Series:
         BAD_QUALITY_CODES (hint: .mask() or .where(), or boolean indexing with np.nan).
       - Return the speed Series (keep the same index as the input).
     """
-    raise NotImplementedError
+    orientation, direction_quality, obs_type, speed, spd_qlt_code = wnd.str.split(",", expand=True)
+    speed_ms = int(speed)/10.0
+    
+    
+    
 
 
 def clean_wind(raw: pd.DataFrame, year: int, max_gap_hours: int) -> pd.DataFrame:
