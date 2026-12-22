@@ -118,15 +118,20 @@ def clean_load(raw: pd.DataFrame) -> pd.DataFrame:
 def validate_load(df: pd.DataFrame) -> None:
     """Raise ValueError with a clear message if the cleaned data looks wrong.
     """
-    total = df["load_kwh"].sum()
+    
     if "load_kwh" not in df.columns:
         raise ValueError("The 'load_kwh' column doesn't exist in data")
+      
     if len(df) != 8760:
         raise ValueError(f"Wrong number of rows: {len(df)}")
+      
     if df["load_kwh"].isna().sum() > 0:
         raise ValueError("There are missing or incomplete entries in the data")
+      
     if df["load_kwh"].min() <= 0:
         raise ValueError("House is using no power for an hour")
+      
+    total = df["load_kwh"].sum()
     if total > MAX_ANNUAL_KWH or total < MIN_ANNUAL_KWH:
         raise ValueError(f"Yearly total of {total:.0f} kWh is outside the expected range")
 
