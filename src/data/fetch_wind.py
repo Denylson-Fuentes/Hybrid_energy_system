@@ -35,15 +35,9 @@ Workflow
 
 Run it:  python -m src.data.fetch_wind
 """
-
-# TODO (imports): you will need
-#   - numpy (as np) and pandas (as pd)
-#   - requests        (to download the file)
-#   - Path from pathlib
-#   - load_config, get_path from src.config   (no API key needed for NOAA)
 import numpy as np
 import pandas as pd
-import request
+import requests
 from pathlib import Path
 from src.config import load_config, get_path
 
@@ -74,10 +68,11 @@ def raw_wind_path(cfg: dict) -> Path:
     """
     
     year = cfg["analysis"]["year"]
-    station_id = station_id(cfg)
+    sid = station_id(cfg)
     raw_dir = get_path(cfg, "raw")
-    raw_wind_data_path = raw_dir / f"noaa_{station_id}_{year}.csv"
+    raw_wind_data_path = raw_dir / f"noaa_{sid}_{year}.csv"
     
+    return raw_wind_data_path
 
 def download_wind(cfg: dict, path: Path) -> None:
     """Download the raw NOAA CSV and save it to `path`, unchanged.
@@ -92,7 +87,7 @@ def download_wind(cfg: dict, path: Path) -> None:
         year=cfg["analysis"]["year"], station=station_id(cfg)
     )
     
-    response = request.get(url)
+    response = requests.get(url, timeout=60)
     response.raise_for_status()
     
     path.write_bytes(response.content)
@@ -117,8 +112,13 @@ def parse_wind_field(wnd: pd.Series) -> pd.Series:
         BAD_QUALITY_CODES (hint: .mask() or .where(), or boolean indexing with np.nan).
       - Return the speed Series (keep the same index as the input).
     """
-    orientation, direction_quality, obs_type, speed, spd_qlt_code = wnd.str.split(",", expand=True)
-    speed_ms = int(speed)/10.0
+    parts = wnd.str.split(",", expand=True)
+    speed_ms = pd.to_numeric(parts[3])/10.0
+    bad_speed = (parts[3] == "9999") | (parts[4].isin(BAD_QUALITY_CODES))
+    speed = speed_ms.mask(bad_speed, np.nan)
+    
+    return speed
+    
     
     
     
@@ -147,7 +147,20 @@ def clean_wind(raw: pd.DataFrame, year: int, max_gap_hours: int) -> pd.DataFrame
     Tip: print how many NaNs exist after step 6 and after step 7. Knowing how much
     of your data is filled in is something to report in your write-up.
     """
-    raise NotImplementedError
+    
+    df = raw[raw["REPORT_TYPE"].str.strip() == "FM-15"].copy()
+    df['DATE'] = pd.to_datetime(df['DATE'], utc=True)
+    df["DATE"] = df["DATE"].dt.round("h")
+    df["wind_speed_ms"] = parse_wind_field(df["WND"])
+    df = df.drop_duplicates(subset="DATE")
+    dates = pd.date_range(start=f"{year}-01-01", periods=8760, freq="h", tz="UTC")
+    df = df.set_index("DATE").reindex(dates)
+    df["wind_speed_ms"] = df["wind_speed_ms"].interpolate(
+        limit=max_gap_hours,
+        limit_direction="both"
+    )
+    
+    return df[["wind_speed_ms"]]
 
 
 def validate_wind(df: pd.DataFrame) -> None:
@@ -160,7 +173,22 @@ def validate_wind(df: pd.DataFrame) -> None:
       4. at most 2% of hours are still missing after gap filling
          (hint: .isna().mean() gives the FRACTION missing)
     """
-    raise NotImplementedError
+    
+    if "wind_speed_ms" not in df.columns:
+            raise ValueError("The columns 'wind_speed_ms' doesn't exist")
+    row_count = len(df)
+    negative_speed = df['wind_speed_ms'].min() < 0
+    above_max_speed = df["wind_speed_ms"].max() > MAX_PLAUSIBLE_SPEED
+    missing_timestamps = df["wind_speed_ms"].isna().mean()
+    if row_count != 8760:
+        raise ValueError(f"Row count is {row_count}")
+    if negative_speed:
+        raise ValueError("There are negative speed values")
+    if above_max_speed:
+        raise ValueError("There are above max wind speeds")
+    if missing_timestamps > 0.02:
+        raise ValueError("Missing more than 2 percent of hours in dataset")
+    
 
 
 def load_wind(cfg: dict, force_download: bool = False) -> pd.DataFrame:
@@ -179,7 +207,15 @@ def load_wind(cfg: dict, force_download: bool = False) -> pd.DataFrame:
     every run. Cleaning takes under a second, and you can change the cleaning
     rules without re-downloading.
     """
-    raise NotImplementedError
+    raw_data_path = raw_wind_path(cfg)
+    if not raw_data_path.exists() or force_download:
+        download_wind(cfg, raw_data_path)
+    
+    df_raw = pd.read_csv(raw_data_path, usecols=["DATE", "REPORT_TYPE", "WND"], dtype=str)
+    
+    df = clean_wind(df_raw, year=cfg["analysis"]["year"], max_gap_hours=cfg["wind_station"]["max_gap_fill_hours"])
+    validate_wind(df)
+    return df
 
 
 if __name__ == "__main__":
