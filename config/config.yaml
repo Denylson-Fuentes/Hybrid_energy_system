@@ -19,6 +19,14 @@ wind_station:
   url_template: "https://noaa-global-hourly-pds.s3.amazonaws.com/{year}/{station}.csv"
   max_gap_fill_hours: 3      # fill sensor gaps up to this long; longer gaps stay missing
 
+# Household electricity use: NREL ResStock 2021 release, LA County, 15-minute data.
+# These are simulated homes, driven by the ACTUAL weather of weather_year.
+load:
+  weather_year: 2018         # fixed by the dataset; ideally analysis.year matches it
+  county_id: g0600370        # Los Angeles County
+  building_type: single-family_detached
+  url_template: "https://oedi-data-lake.s3.amazonaws.com/nrel-pds-building-stock/end-use-load-profiles-for-us-building-stock/2021/resstock_amy2018_release_1/timeseries_aggregates/by_county/state=CA/{county_id}-{building_type}.csv"
+
 home:
   rooftop_height_m: 8     # assumed two-story house; used to adjust wind speed
 

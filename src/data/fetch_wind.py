@@ -102,15 +102,6 @@ def parse_wind_field(wnd: pd.Series) -> pd.Series:
         "999,9,C,0000,1"  ->   0.0   (calm: a real measurement of zero wind)
         "260,1,N,9999,9"  ->   NaN   (missing)
         "260,1,N,0050,3"  ->   NaN   (bad quality code)
-
-    TODO:
-      - Split the strings on "," into separate columns
-        (hint: wnd.str.split(",", expand=True)).
-      - Take position 3 (speed) and position 4 (quality).
-      - Convert speed to a number and divide by 10.
-      - Set speed to NaN where the raw value is 9999 OR the quality code is in
-        BAD_QUALITY_CODES (hint: .mask() or .where(), or boolean indexing with np.nan).
-      - Return the speed Series (keep the same index as the input).
     """
     parts = wnd.str.split(",", expand=True)
     speed_ms = pd.to_numeric(parts[3])/10.0
@@ -128,24 +119,6 @@ def clean_wind(raw: pd.DataFrame, year: int, max_gap_hours: int) -> pd.DataFrame
     """Turn the raw NOAA table into one clean row per hour of `year` (UTC).
 
     Returns a DataFrame with a UTC DatetimeIndex and one column: wind_speed_ms.
-
-    TODO, step by step:
-      1. Keep only rows where REPORT_TYPE is "FM-15".
-         Hint: .str.strip() first; NOAA pads some text fields with spaces.
-      2. Convert DATE to datetime as UTC (pd.to_datetime(..., utc=True)).
-      3. Round each timestamp to the nearest hour (:53 -> next hour) with .dt.round("h").
-         Why round, not floor? A report at 00:53 describes conditions near 01:00.
-      4. Build the DataFrame: index = rounded time, column wind_speed_ms = parse_wind_field(WND).
-      5. Drop duplicate timestamps, keeping the first (hint: index.duplicated()).
-      6. Reindex to a complete hourly range for the year:
-             pd.date_range(f"{year}-01-01", periods=8760, freq="h", tz="UTC")
-         Hours with no report now show up as NaN, so you can SEE the gaps.
-      7. Fill short gaps only: .interpolate(limit=max_gap_hours, limit_direction="both").
-         Filling a 2-hour gap by drawing a line between neighbors is reasonable;
-         inventing a whole missing day is not, so long gaps stay NaN.
-
-    Tip: print how many NaNs exist after step 6 and after step 7. Knowing how much
-    of your data is filled in is something to report in your write-up.
     """
     
     df = raw[raw["REPORT_TYPE"].str.strip() == "FM-15"].copy()
@@ -165,13 +138,6 @@ def clean_wind(raw: pd.DataFrame, year: int, max_gap_hours: int) -> pd.DataFrame
 
 def validate_wind(df: pd.DataFrame) -> None:
     """Raise ValueError with a clear message if the cleaned data looks wrong.
-
-    TODO: check that
-      1. the column "wind_speed_ms" exists
-      2. there are exactly 8760 rows
-      3. no speed is negative or above MAX_PLAUSIBLE_SPEED (ignore NaNs: min()/max() do)
-      4. at most 2% of hours are still missing after gap filling
-         (hint: .isna().mean() gives the FRACTION missing)
     """
     
     if "wind_speed_ms" not in df.columns:
@@ -193,19 +159,6 @@ def validate_wind(df: pd.DataFrame) -> None:
 
 def load_wind(cfg: dict, force_download: bool = False) -> pd.DataFrame:
     """Return clean hourly LAX wind, downloading the raw file only if needed.
-
-    TODO:
-      - path = raw_wind_path(cfg)
-      - If the file is missing or force_download: download_wind(cfg, path)
-      - Read the raw file. Only load what you need, and keep everything as text:
-            pd.read_csv(path, usecols=["DATE", "REPORT_TYPE", "WND"], dtype=str)
-        (dtype=str stops pandas turning "0062" into 62 and losing the format.)
-      - clean_wind(...) using the year and cfg["wind_station"]["max_gap_fill_hours"]
-      - validate_wind(df), then return df
-
-    Notice the difference from load_solar: here we cache the RAW file and clean it
-    every run. Cleaning takes under a second, and you can change the cleaning
-    rules without re-downloading.
     """
     raw_data_path = raw_wind_path(cfg)
     if not raw_data_path.exists() or force_download:
