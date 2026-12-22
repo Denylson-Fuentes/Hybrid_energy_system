@@ -34,8 +34,11 @@ Workflow
 Run it:  python -m src.data.fetch_load
 """
 
-# TODO (imports): the same ones as fetch_wind.py, except numpy.
-# Also add `warnings` (built into Python) for check_weather_year().
+import pandas as pd
+import requests
+from pathlib import Path
+from src.config import load_config, get_path
+import warnings
 
 
 ENERGY_COLUMN = "out.electricity.total.energy_consumption"
@@ -48,20 +51,31 @@ MAX_ANNUAL_KWH = 20_000
 
 def raw_load_path(cfg: dict) -> Path:
     """Return e.g. data/raw/resstock_g0600370_single-family_detached_2018.csv
-
-    TODO: build the name from county_id, building_type and weather_year,
-    all in cfg["load"].
     """
-    raise NotImplementedError
+    
+    county_id = cfg["load"]["county_id"]
+    building_type = cfg["load"]["building_type"]
+    weather_year = cfg["load"]["weather_year"]
+    
+    raw_dir = get_path(cfg, "raw")
+    raw_load_data_path = raw_dir / f"resstock_{county_id}_{building_type}_{weather_year}.csv"
+    
+    return raw_load_data_path
+
 
 
 def download_load(cfg: dict, path: Path) -> None:
     """Download the raw ResStock CSV (about 30 MB) and save it unchanged.
-
-    TODO: same steps as download_wind. The url_template in cfg["load"] needs
-    county_id and building_type.
     """
-    raise NotImplementedError
+    url = cfg["load"]["url_template"].format(
+        county_id = cfg["load"]["county_id"],
+        building_type = cfg["load"]["building_type"]
+    )
+    
+    response = requests.get(url, timeout=60)
+    response.raise_for_status()
+    
+    path.write_bytes(response.content)
 
 
 def check_weather_year(cfg: dict) -> None:
@@ -69,13 +83,13 @@ def check_weather_year(cfg: dict) -> None:
 
     On a hot, sunny day the air conditioning runs hard AND the solar panels
     produce a lot. That link is lost if load and solar come from different years.
-
-    TODO: if cfg["load"]["weather_year"] differs from cfg["analysis"]["year"],
-    call warnings.warn("...") with a message that names both years.
-
-    Why warn and not raise? The code still works; the result is just less realistic.
     """
-    raise NotImplementedError
+    load_year = cfg["load"]["weather_year"]
+    analysis_year = cfg["analysis"]["year"]
+    
+    if load_year != analysis_year:
+        warnings.warn(f"Load year data {load_year} differs from main analysis year {analysis_year}. Outcome will be less realistic")
+    
 
 
 def clean_load(raw: pd.DataFrame) -> pd.DataFrame:
@@ -83,51 +97,53 @@ def clean_load(raw: pd.DataFrame) -> pd.DataFrame:
 
     Returns a DataFrame with a UTC DatetimeIndex (each label is the START of the
     hour) and one column: load_kwh.
-
-    TODO, step by step:
-      1. Convert "timestamp" to datetime with pd.to_datetime.
-      2. Declare the zone it is already in: .dt.tz_localize("Etc/GMT+5").
-         Careful: the sign in these names is reversed, so GMT+5 means UTC-5.
-      3. Convert to UTC: .dt.tz_convert("UTC").
-         (localize = "this clock is Eastern"; convert = "show the same moment in UTC")
-      4. Subtract pd.Timedelta(minutes=15) so each label marks the period START.
-      5. Divide the energy column by units_represented to get kWh per home.
-      6. Build a DataFrame with a load_kwh column and the timestamps as its index.
-      7. Add up the four quarter-hours: .resample("h").sum(min_count=4)
-
-    Think about it:
-      - Why sum in step 7, and not take the mean? (kWh is an amount, not a rate.)
-      - What does a plain .sum() return if all four values are NaN? Try it.
-        That is why we use min_count=4.
     """
-    raise NotImplementedError
+    
+    df = raw.copy()
+    df["timestamp"] = pd.to_datetime(df["timestamp"])
+    df["timestamp"] = df["timestamp"].dt.tz_localize("Etc/GMT+5")
+    df["timestamp"] = df["timestamp"].dt.tz_convert("UTC")
+    
+    df["timestamp"] = df["timestamp"] - pd.Timedelta(minutes=15)
+    df["kWh_per_home"] = df[ENERGY_COLUMN] / df["units_represented"]
+    
+    clean_df = pd.DataFrame(index=df["timestamp"], data={"load_kwh": df["kWh_per_home"].values})
+    clean_df = clean_df.resample("h").sum(min_count=4)
+    
+    return clean_df
+    
+    
 
 
 def validate_load(df: pd.DataFrame) -> None:
     """Raise ValueError with a clear message if the cleaned data looks wrong.
-
-    TODO: check that
-      1. the column "load_kwh" exists
-      2. there are exactly 8760 rows
-      3. there are no missing values
-      4. every hour is above 0 (a home always uses some power, e.g. the fridge)
-      5. the yearly total is between MIN_ANNUAL_KWH and MAX_ANNUAL_KWH
-
-    Check 5 catches unit mistakes, such as forgetting to divide by the number of homes.
     """
-    raise NotImplementedError
+    total = df["load_kwh"].sum()
+    if "load_kwh" not in df.columns:
+        raise ValueError("The 'load_kwh' column doesn't exist in data")
+    if len(df) != 8760:
+        raise ValueError(f"Wrong number of rows: {len(df)}")
+    if df["load_kwh"].isna().sum() > 0:
+        raise ValueError("There are missing or incomplete entries in the data")
+    if df["load_kwh"].min() <= 0:
+        raise ValueError("House is using no power for an hour")
+    if total > MAX_ANNUAL_KWH or total < MIN_ANNUAL_KWH:
+        raise ValueError(f"Yearly total of {total:.0f} kWh is outside the expected range")
 
 
 def load_household(cfg: dict, force_download: bool = False) -> pd.DataFrame:
     """Return clean hourly household load, downloading the raw file only if needed.
-
-    TODO:
-      - Call check_weather_year(cfg).
-      - Then use the same structure as load_wind: path, download if needed,
-        read, clean, validate, return.
-      - Read with usecols=RAW_COLUMNS, but WITHOUT dtype=str. Here we want numbers.
     """
-    raise NotImplementedError
+    check_weather_year(cfg)
+    raw_load_data_path = raw_load_path(cfg)
+    if not raw_load_data_path.exists() or force_download:
+        download_load(cfg, raw_load_data_path)
+    
+    df_raw = pd.read_csv(raw_load_data_path, usecols=RAW_COLUMNS)
+    df_clean = clean_load(df_raw)
+    validate_load(df_clean)
+    
+    return df_clean
 
 
 if __name__ == "__main__":
