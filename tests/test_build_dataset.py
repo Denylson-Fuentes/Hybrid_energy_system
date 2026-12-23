@@ -75,6 +75,12 @@ def test_hourly_index_covers_the_pacific_year():
     assert index[-1] == local("2022-12-31 23:00")
 
 
+def test_dataset_path_is_a_csv():
+    cfg = load_config()
+    path = dataset_path(cfg)
+    assert path.suffix == ".csv"
+    
+    
 # ---------- to_local_year ----------
 
 def test_local_year_moves_2018_load_to_target_year_without_gaps():
@@ -151,3 +157,9 @@ def test_validate_rejects_sun_at_the_wrong_hour():
     df["ghi"] = np.roll(df["ghi"].to_numpy(), 8)  # a forgotten UTC conversion
     with pytest.raises(ValueError):
         validate_dataset(df, YEAR)
+
+def test_validate_rejects_duplicate_rows():
+    df = make_combined()
+    merged_df = pd.concat([df, df])
+    with pytest.raises(ValueError):
+        validate_dataset(merged_df, YEAR)

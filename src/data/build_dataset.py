@@ -38,6 +38,12 @@ Run it:  python -m src.data.build_dataset
 #   - pandas and Path
 #   - load_config, get_path   from src.config
 #   - load_solar, load_wind, load_household   from your three fetch modules
+import pandas as pd
+from pathlib import Path
+from src.config import load_config, get_path
+from src.data.fetch_wind import load_wind
+from src.data.fetch_solar import load_solar
+from src.data.fetch_load import load_household
 
 
 # UTC-8 all year. Remember: the sign in these names is reversed.
@@ -53,7 +59,11 @@ def dataset_path(cfg: dict) -> Path:
 
     TODO: note the folder: "processed", not "raw". This is our own finished product.
     """
-    raise NotImplementedError
+    year = cfg["analysis"]["year"]
+    processed_path = get_path(cfg, "processed")
+    processed_data_path = processed_path / f"hourly_{year}.csv"
+    
+    return processed_data_path
 
 
 def hourly_index(year: int) -> pd.DatetimeIndex:
@@ -61,7 +71,11 @@ def hourly_index(year: int) -> pd.DatetimeIndex:
 
     TODO: use pd.date_range, as in clean_wind, but with tz=LOCAL_TZ.
     """
-    raise NotImplementedError
+    
+    dates = pd.date_range(start=f"{year}-01-01", periods=8760, freq="h", tz=LOCAL_TZ)
+    
+    return dates
+    
 
 
 def to_local_year(df: pd.DataFrame, year: int) -> pd.DataFrame:
@@ -84,8 +98,12 @@ def to_local_year(df: pd.DataFrame, year: int) -> pd.DataFrame:
          ts.replace(year=year), and df.index.map(...) applies a function to each.
       3. Sort by the index and return the table.
     """
-    raise NotImplementedError
-
+    
+    df = df.tz_convert(LOCAL_TZ)
+    df.index = df.index.map(lambda ts: ts.replace(year=year))
+    sorted_df = df.sort_index()
+    
+    return sorted_df
 
 def prepare_solar(solar: pd.DataFrame) -> pd.DataFrame:
     """Keep the solar columns we need and label each row by the start of its hour.
@@ -97,7 +115,12 @@ def prepare_solar(solar: pd.DataFrame) -> pd.DataFrame:
 
     Think about it: in clean_wind we ROUNDED the times. Why must we FLOOR here?
     """
-    raise NotImplementedError
+    
+    df = solar[["ghi", "dni", "dhi", "temp_air", "wind_speed"]].copy()
+    df = df.rename(columns={"wind_speed": "wind_nsrdb_ms"})
+    df.index = df.index.floor("h")
+    
+    return df
 
 
 def combine(
@@ -112,7 +135,19 @@ def combine(
       4. Join them side by side: pd.concat([...], axis=1). Rows are matched by timestamp.
       5. Return the columns in the order of DATASET_COLUMNS.
     """
-    raise NotImplementedError
+    
+    solar_df = prepare_solar(solar)
+    wind_df = wind.rename(columns={"wind_speed_ms" : "wind_lax_ms"})
+    
+    solar_local_df = to_local_year(solar_df, year)
+    wind_local_df = to_local_year(wind_df, year)
+    load_local_df = to_local_year(load, year)
+    
+    merged_df = pd.concat([solar_local_df, wind_local_df, load_local_df], axis=1)
+    
+    return merged_df[DATASET_COLUMNS]
+    
+    
 
 
 def validate_dataset(df: pd.DataFrame, year: int) -> None:
@@ -129,7 +164,24 @@ def validate_dataset(df: pd.DataFrame, year: int) -> None:
     Check 4 is the important one. In LA the sun is highest just before noon,
     standard time. If it peaks at 4 or 20 instead, a time zone went wrong.
     """
-    raise NotImplementedError
+    
+    missing_cols = [col for col in DATASET_COLUMNS if col not in df.columns]
+    if missing_cols:
+        raise ValueError(f"There are missing columns from the merged dataset: {missing_cols}")
+    
+    index_matches = df.index.equals(hourly_index(year))
+    if not index_matches:
+        raise ValueError(
+            f"Expected 8760 hours of {year}, but found {df.index.isna().sum()} rows from {df.index.min()} to {df.index.max()}"
+        )
+    
+    if df.isna().sum().sum() != 0:
+        raise ValueError("Dataset are missing values")
+    
+    peak = df.groupby(df.index.hour)["ghi"].mean().idxmax()
+    if peak != 11 and peak != 12:
+        raise ValueError(f"Sun peaks at hour {peak}, expected 11 or 12")
+
 
 
 def build_dataset(cfg: dict) -> pd.DataFrame:
@@ -141,7 +193,18 @@ def build_dataset(cfg: dict) -> pd.DataFrame:
     There is no cache check here. Rebuilding is quick, and it guarantees the
     table always matches your current cleaning code.
     """
-    raise NotImplementedError
+    
+    solar_df = load_solar(cfg=cfg)
+    wind_df = load_wind(cfg=cfg)
+    household_df = load_household(cfg=cfg)
+    
+    full_df = combine(solar=solar_df, wind=wind_df, load=household_df, year=cfg["analysis"]["year"])
+    
+    validate_dataset(df=full_df, year=cfg["analysis"]["year"])
+    
+    full_df.to_csv(path_or_buf=dataset_path(cfg))
+    
+    return full_df
 
 
 if __name__ == "__main__":
