@@ -26,12 +26,6 @@ Wind speeds are used as recorded. Adjusting them to rooftop height is Phase 3.
 Run it:  python -m src.analysis.explore
 """
 
-# TODO (imports): you will need
-#   - pandas
-#   - matplotlib.pyplot as plt, and Figure from matplotlib.figure
-#   - load_config, get_path          from src.config
-#   - LOCAL_TZ, dataset_path         from src.data.build_dataset
-
 import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.figure import Figure
@@ -56,7 +50,7 @@ def load_dataset(cfg: dict) -> "pd.DataFrame":
     
     df_path = dataset_path(cfg)
     if not df_path.exists():
-        raise FileNotFoundError("dataset_path is not returning the dataset path")
+        raise FileNotFoundError("src.data.build_dataset: dataset file not found")
 
     df = pd.read_csv(df_path, index_col=0, parse_dates=True)
     df.index = df.index.tz_convert(LOCAL_TZ)
@@ -78,7 +72,7 @@ def is_dark(df: "pd.DataFrame", dark_ghi: float) -> "pd.Series":
     """Return True for each hour with ghi below `dark_ghi`."""
     # TODO: one comparison on one column gives a Series of True/False (a "mask").
     
-    darkness_mask = df["ghi"] <= dark_ghi
+    darkness_mask = df["ghi"] < dark_ghi
     
     return darkness_mask
 
@@ -102,7 +96,7 @@ def windy_share(wind: "pd.Series", cut_in: float) -> float:
     #   2. Compare, then average. True counts as 1 and False as 0, so the
     #      mean of a mask IS the share of True values.
     #   Watch the boundary: exactly cut_in counts as windy.
-    if wind.empty():
+    if len(wind) == 0:
         raise ValueError("There is no wind data")
     
     mask = wind >= cut_in
@@ -161,7 +155,7 @@ def wind_summary(df: "pd.DataFrame", dark_ghi: float, cut_in: float) -> "pd.Data
     
     summary = []
     for wind_col in WIND_COLUMNS:
-        summary.append(df[wind_col].mean(), windy_share(df[wind_col, cut_in]), windy_share(dark_power_mask, cut_in) , cube_factor())
+        summary.append([df[wind_col].mean(), windy_share(df[wind_col], cut_in), windy_share(df.loc[dark_power_mask, wind_col], cut_in) , cube_factor(df[wind_col])])
     
     df_summary = pd.DataFrame(summary, index=WIND_COLUMNS, columns= ["mean_ms", "windy_all", "windy_when_needed", "cube_factor"])
     
@@ -188,14 +182,18 @@ def plot_daily_profile(profile: "pd.DataFrame") -> "Figure":
     
     axes[0].plot(profile.index, profile["ghi"])
     axes[0].set_ylabel("W/m^2")
+    axes[0].set_title("Solar GHI")
     
     
-    axes[1].plot(profile.index, profile["wind_lax_ms"], profile["wind_nsrdb_ms"], stacked = True)
+    axes[1].plot(profile.index, profile["wind_lax_ms"], label = "LAX_wind")
+    axes[1].plot(profile.index, profile["wind_nsrdb_ms"], label = "NSRDB_wind")
     axes[1].set_ylabel("m/s")
+    axes[1].set_title("Wind Per Location")
     axes[1].legend()
     
     axes[2].plot(profile.index, profile["load_kwh"])
-    axes[2].set_ylabel["kWh"]
+    axes[2].set_ylabel("kWh")
+    axes[2].set_title("Household energy demand")
     
     axes[2].set_xlabel("Standard Time")
     
