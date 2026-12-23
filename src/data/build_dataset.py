@@ -34,10 +34,6 @@ Output columns
 Run it:  python -m src.data.build_dataset
 """
 
-# TODO (imports): you will need
-#   - pandas and Path
-#   - load_config, get_path   from src.config
-#   - load_solar, load_wind, load_household   from your three fetch modules
 import pandas as pd
 from pathlib import Path
 from src.config import load_config, get_path
@@ -56,8 +52,6 @@ DATASET_COLUMNS = [
 
 def dataset_path(cfg: dict) -> Path:
     """Return where the finished table is saved, e.g. data/processed/hourly_2022.csv
-
-    TODO: note the folder: "processed", not "raw". This is our own finished product.
     """
     year = cfg["analysis"]["year"]
     processed_path = get_path(cfg, "processed")
@@ -68,8 +62,6 @@ def dataset_path(cfg: dict) -> Path:
 
 def hourly_index(year: int) -> pd.DatetimeIndex:
     """Return the 8760 hours of `year` on the shared clock.
-
-    TODO: use pd.date_range, as in clean_wind, but with tz=LOCAL_TZ.
     """
     
     dates = pd.date_range(start=f"{year}-01-01", periods=8760, freq="h", tz=LOCAL_TZ)
@@ -91,12 +83,6 @@ def to_local_year(df: pd.DataFrame, year: int) -> pd.DataFrame:
 
     Those few hours move from one end of the year to the other. That is a small
     approximation (at most 8 of 8760 hours), and it leaves no gaps.
-
-    TODO:
-      1. df = df.tz_convert(LOCAL_TZ)     (this returns a new table)
-      2. Replace the year in every index label. One timestamp is changed with
-         ts.replace(year=year), and df.index.map(...) applies a function to each.
-      3. Sort by the index and return the table.
     """
     
     df = df.tz_convert(LOCAL_TZ)
@@ -107,13 +93,6 @@ def to_local_year(df: pd.DataFrame, year: int) -> pd.DataFrame:
 
 def prepare_solar(solar: pd.DataFrame) -> pd.DataFrame:
     """Keep the solar columns we need and label each row by the start of its hour.
-
-    TODO:
-      1. Select ghi, dni, dhi, temp_air and wind_speed (add .copy()).
-      2. Rename wind_speed to wind_nsrdb_ms.
-      3. Move the labels from :30 to :00 with df.index.floor("h").
-
-    Think about it: in clean_wind we ROUNDED the times. Why must we FLOOR here?
     """
     
     df = solar[["ghi", "dni", "dhi", "temp_air", "wind_speed"]].copy()
@@ -127,13 +106,6 @@ def combine(
     solar: pd.DataFrame, wind: pd.DataFrame, load: pd.DataFrame, year: int
 ) -> pd.DataFrame:
     """Join the three sources into one table with DATASET_COLUMNS.
-
-    TODO:
-      1. Run prepare_solar on the solar table.
-      2. Rename the wind column wind_speed_ms to wind_lax_ms.
-      3. Run to_local_year on all three tables.
-      4. Join them side by side: pd.concat([...], axis=1). Rows are matched by timestamp.
-      5. Return the columns in the order of DATASET_COLUMNS.
     """
     
     solar_df = prepare_solar(solar)
@@ -152,17 +124,6 @@ def combine(
 
 def validate_dataset(df: pd.DataFrame, year: int) -> None:
     """Raise ValueError with a clear message if the joined table looks wrong.
-
-    TODO: check that
-      1. every column in DATASET_COLUMNS exists
-      2. the index is exactly hourly_index(year)   (hint: df.index.equals(...))
-      3. there are no missing values
-      4. the sun peaks at the right time: average ghi by hour of day must be
-         highest at hour 11 or 12
-         (hint: df.groupby(df.index.hour)["ghi"].mean().idxmax())
-
-    Check 4 is the important one. In LA the sun is highest just before noon,
-    standard time. If it peaks at 4 or 20 instead, a time zone went wrong.
     """
     
     missing_cols = [col for col in DATASET_COLUMNS if col not in df.columns]
@@ -172,7 +133,7 @@ def validate_dataset(df: pd.DataFrame, year: int) -> None:
     index_matches = df.index.equals(hourly_index(year))
     if not index_matches:
         raise ValueError(
-            f"Expected 8760 hours of {year}, but found {df.index.isna().sum()} rows from {df.index.min()} to {df.index.max()}"
+            f"Expected 8760 hours of {year}, but found {len(df)} rows from {df.index.min()} to {df.index.max()}"
         )
     
     if df.isna().sum().sum() != 0:

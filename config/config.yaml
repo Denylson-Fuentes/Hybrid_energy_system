@@ -27,6 +27,11 @@ load:
   building_type: single-family_detached
   url_template: "https://oedi-data-lake.s3.amazonaws.com/nrel-pds-building-stock/end-use-load-profiles-for-us-building-stock/2021/resstock_amy2018_release_1/timeseries_aggregates/by_county/state=CA/{county_id}-{building_type}.csv"
 
+# Exploratory analysis (Phase 2)
+explore:
+  dark_ghi_wm2: 10           # below this, solar panels produce almost nothing
+  cut_in_ms: 3.0             # ASSUMED wind speed where a small turbine starts; refine in Phase 3
+
 home:
   rooftop_height_m: 8     # assumed two-story house; used to adjust wind speed
 
