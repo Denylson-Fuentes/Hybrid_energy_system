@@ -37,15 +37,36 @@ home:
 
 solar:
   system_size_kw: 6.0     # typical residential system
+  tilt_deg: 20            # ASSUMED roof angle
+  azimuth_deg: 180        # ASSUMED: facing south, the best case in LA
+  losses: 0.14            # dirt, wiring, shade etc. (PVWatts default)
+  temp_coefficient: -0.0035   # power lost per deg C above 25
+  dc_ac_ratio: 1.2        # panels are usually a bit larger than the inverter
+  inverter_efficiency: 0.96
 
 # Airiva-style wind wall. Public figures conflict, so we model a range.
 # Annual kWh per unit (one unit ~ 8 helical turbines). Placeholders to refine in Phase 3.
 wind_wall:
   units: 5
+  unit_width_m: 4.2          # two 2.1 m segments, from press reports, not a datasheet
+  unit_height_m: 2.1
   annual_kwh_per_unit:
     pessimistic: 500
     claimed: 2200
     optimistic: 3000
+
+# Turbine physics (Phase 3). No published Airiva power curve found, so these are ASSUMPTIONS.
+wind_model:
+  nsrdb_height_m: 2          # NSRDB wind is at 2 m (NREL webinar Q&A, Oct 2020)
+  shear: 0.25                # how fast wind grows with height; 0.14 open land, higher in cities
+  air_density: 1.225         # kg/m^3 at sea level, 15 deg C
+  cut_in_ms: 3.0             # starts turning
+  rated_ms: 11.0             # generator is full
+  cut_out_ms: 20.0           # stops for safety
+  efficiency:                # share of the wind's energy delivered; the Betz limit is 0.593
+    low: 0.07                # close to one small helical turbine measured in the field
+    base: 0.20
+    high: 0.35
 
 paths:
   raw: data/raw
